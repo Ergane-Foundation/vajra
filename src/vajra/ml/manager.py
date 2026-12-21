@@ -93,19 +93,41 @@ class ModelConfig:
 class FeatureExtractor:
     """Extracts features from various data sources for ML models"""
     
-    @staticmethod
-    def extract_network_features(packet_data: Dict[str, Any]) -> Dict[str, Any]:
+    # TCP flag letters (as produced by the packet inspector and the DPDK
+    # consumer, e.g. "SA") mapped to their bitmask values.
+    _TCP_FLAG_BITS = {
+        'F': 0x01, 'S': 0x02, 'R': 0x04, 'P': 0x08,
+        'A': 0x10, 'U': 0x20, 'E': 0x40, 'C': 0x80,
+    }
+
+    @classmethod
+    def _flags_to_bitmask(cls, flags: Any) -> int:
+        if isinstance(flags, bool):
+            return int(flags)
+        if isinstance(flags, (int, float)):
+            return int(flags)
+        if isinstance(flags, str):
+            return sum(cls._TCP_FLAG_BITS.get(letter, 0) for letter in flags)
+        return 0
+
+    @classmethod
+    def extract_network_features(cls, packet_data: Dict[str, Any]) -> Dict[str, Any]:
         """Extract features from network packet data"""
+        flags = packet_data.get('flags')
+        if flags is None:
+            flags = packet_data.get('tcp_flags')
+        ttl = packet_data.get('ttl')
+        payload = packet_data.get('payload')
         return {
-            'src_ip': packet_data.get('src_ip', ''),
-            'dst_ip': packet_data.get('dst_ip', ''),
+            'src_ip': packet_data.get('src_ip') or '',
+            'dst_ip': packet_data.get('dst_ip') or '',
             'src_port': packet_data.get('src_port', 0),
             'dst_port': packet_data.get('dst_port', 0),
             'protocol': packet_data.get('protocol', 0),
             'packet_size': packet_data.get('size', 0),
-            'flags': packet_data.get('flags', 0),
-            'ttl': packet_data.get('ttl', 64),
-            'payload_size': len(packet_data.get('payload', b'')),
+            'flags': cls._flags_to_bitmask(flags),
+            'ttl': ttl if ttl is not None else 64,
+            'payload_size': len(payload) if payload is not None else 0,
             'timestamp': packet_data.get('timestamp', 0),
         }
     
