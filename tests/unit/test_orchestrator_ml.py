@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from vajra.experimental.engines.orchestrator import AdvancedThreatOrchestrator
 
-from vajra.ml.manager import MLModelManager, ModelConfig
+from vajra.ml.manager import FeatureExtractor, MLModelManager, ModelConfig
 
 PACKET = {
     "src_ip": "1.2.3.4", "dst_ip": "5.6.7.8", "src_port": 1234,
@@ -19,6 +19,15 @@ class ThreatManager:
     def predict_all(self, data, data_type="network", exclude_types=None):
         return {"fake": SimpleNamespace(
             is_threat=True, threat_type="ml_detected_threat", confidence=0.9)}
+
+
+class RecordingManager:
+    def __init__(self):
+        self.received = []
+
+    def predict_all(self, data, data_type="network", exclude_types=None):
+        self.received.append(data)
+        return {}
 
 
 class FailingManager:
@@ -74,6 +83,54 @@ class TestOrchestratorML(unittest.TestCase):
         self.assertIsNone(result)
         self.assertTrue(any("ML prediction error" in line for line in cm.output))
 
+
+    def test_ml_features_forward_packet_fields(self):
+        manager = RecordingManager()
+        packet = dict(PACKET, flags="SA", ttl=128, payload=b"hello")
+        self._make(manager).analyze_packet(packet)
+        self.assertEqual(len(manager.received), 1)
+        data = manager.received[0]
+        self.assertEqual(data["src_ip"], "1.2.3.4")
+        self.assertEqual(data["dst_ip"], "5.6.7.8")
+        self.assertEqual(data["flags"], "SA")
+        self.assertEqual(data["ttl"], 128)
+        self.assertEqual(data["payload"], b"hello")
+        features = FeatureExtractor.extract_network_features(data)
+        # "SA" is SYN (0x02) + ACK (0x10); models only keep numeric features.
+        self.assertEqual(features["flags"], 0x12)
+        self.assertEqual(features["ttl"], 128)
+        self.assertEqual(features["payload_size"], 5)
+        self.assertEqual(features["src_ip"], "1.2.3.4")
+        self.assertEqual(features["dst_ip"], "5.6.7.8")
+
+    def test_ml_features_accept_tcp_flags_and_numeric_flags(self):
+        for packet, expected in (
+            (dict(PACKET, tcp_flags="S"), 0x02),
+            (dict(PACKET, flags=0x12), 0x12),
+        ):
+            manager = RecordingManager()
+            self._make(manager).analyze_packet(packet)
+            features = FeatureExtractor.extract_network_features(manager.received[0])
+            self.assertEqual(features["flags"], expected)
+
+    def test_ml_features_default_when_fields_missing_or_none(self):
+        for packet in (
+            {"packet_length": 200, "protocol": "TCP"},
+            dict(PACKET, src_ip=None, dst_ip=None, flags=None, ttl=None,
+                 payload=None),
+        ):
+            manager = RecordingManager()
+            self._make(manager).analyze_packet(packet)
+            data = manager.received[0]
+            self.assertEqual(data["src_ip"], "")
+            self.assertEqual(data["dst_ip"], "")
+            self.assertEqual(data["flags"], 0)
+            self.assertEqual(data["ttl"], 64)
+            self.assertEqual(data["payload"], b"")
+            features = FeatureExtractor.extract_network_features(data)
+            self.assertEqual(features["flags"], 0)
+            self.assertEqual(features["ttl"], 64)
+            self.assertEqual(features["payload_size"], 0)
 
     def test_insider_threat_model_is_never_run_on_packets(self):
         manager = make_manager(
