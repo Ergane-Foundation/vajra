@@ -5,7 +5,7 @@
 #
 # Usage:
 #   sudo ./scripts/stop.sh              # Stop everything
-#   sudo ./scripts/stop.sh --keep-logs  # Stop but keep log files
+#   sudo ./scripts/stop.sh --clear-logs # Stop and clear log files
 #   sudo ./scripts/stop.sh --help       # Show help
 #
 
@@ -58,7 +58,7 @@ if [ "$EUID" -ne 0 ]; then
 fi
 
 # Step 1: Remove NFQUEUE iptables rules (CRITICAL)
-echo -e "${YELLOW}[1/8] Removing NFQUEUE iptables rules...${NC}"
+echo -e "${YELLOW}[1/9] Removing NFQUEUE iptables rules...${NC}"
 
 # Remove NFQUEUE rules - CRITICAL for restoring network
 iptables -D INPUT -j NFQUEUE --queue-num 0 --queue-bypass 2>/dev/null && echo -e "${GREEN}  [OK] INPUT rule removed${NC}" || true
@@ -118,18 +118,24 @@ echo -e "${GREEN}  [OK] Network restored to normal${NC}"
 
 # Step 2: Stop Suricata
 echo ""
-echo -e "${YELLOW}[2/8] Stopping Suricata...${NC}"
+echo -e "${YELLOW}[2/9] Stopping Suricata...${NC}"
+# Only stop the Suricata this pipeline started: a system-wide one may be running too
 if [ -f logs/suricata.pid ]; then
     PID=$(cat logs/suricata.pid)
-    kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
+    # The PID file can outlive a crash or reboot, so only kill the PID while it is still Suricata
+    if ps -p "$PID" -o command= 2>/dev/null | grep -qi suricata && kill "$PID" 2>/dev/null; then
+        echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}"
+    else
+        echo "  - Already stopped"
+    fi
     rm -f logs/suricata.pid
 else
-    pkill -9 suricata 2>/dev/null && echo -e "${GREEN}  [OK] Stopped${NC}" || echo "  - Not running"
+    echo "  - Not running (no logs/suricata.pid)"
 fi
 
 # Step 3: Stop HTTP Server
 echo ""
-echo -e "${YELLOW}[3/8] Stopping HTTP Server...${NC}"
+echo -e "${YELLOW}[3/9] Stopping HTTP Server...${NC}"
 if [ -f logs/http_server.pid ]; then
     PID=$(cat logs/http_server.pid)
     kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
@@ -140,7 +146,7 @@ fi
 
 # Step 4: Stop SOAR Engine
 echo ""
-echo -e "${YELLOW}[4/8] Stopping SOAR Engine...${NC}"
+echo -e "${YELLOW}[4/9] Stopping SOAR Engine...${NC}"
 if [ -f logs/soar.pid ]; then
     PID=$(cat logs/soar.pid)
     kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
@@ -159,7 +165,7 @@ fi
 
 # Step 5: Stop Unified Logger
 echo ""
-echo -e "${YELLOW}[5/8] Stopping Unified Logger...${NC}"
+echo -e "${YELLOW}[5/9] Stopping Unified Logger...${NC}"
 if [ -f logs/unified_logger.pid ]; then
     PID=$(cat logs/unified_logger.pid)
     kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
@@ -170,7 +176,7 @@ fi
 
 # Step 6: Stop Inference API
 echo ""
-echo -e "${YELLOW}[6/8] Stopping Inference API...${NC}"
+echo -e "${YELLOW}[6/9] Stopping Inference API...${NC}"
 if [ -f logs/inference_api.pid ]; then
     PID=$(cat logs/inference_api.pid)
     kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
@@ -181,7 +187,7 @@ fi
 
 # Step 7: Stop Kafka Bridge (if running)
 echo ""
-echo -e "${YELLOW}[7/8] Stopping Kafka Bridge...${NC}"
+echo -e "${YELLOW}[7/9] Stopping Kafka Bridge...${NC}"
 if [ -f logs/bridge.pid ]; then
     PID=$(cat logs/bridge.pid)
     kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
@@ -192,13 +198,24 @@ fi
 
 # Step 8: Stop Packet Inspector (if running separately)
 echo ""
-echo -e "${YELLOW}[8/8] Stopping Packet Inspector...${NC}"
+echo -e "${YELLOW}[8/9] Stopping Packet Inspector...${NC}"
 if [ -f logs/packet_inspector.pid ]; then
     PID=$(cat logs/packet_inspector.pid)
     kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
     rm -f logs/packet_inspector.pid
 else
     pkill -f "vajra.inspection.packet_inspector" 2>/dev/null && echo -e "${GREEN}  [OK] Stopped${NC}" || echo "  - Not running"
+fi
+
+# Step 9: Stop Event Stream
+echo ""
+echo -e "${YELLOW}[9/9] Stopping Event Stream...${NC}"
+if [ -f logs/eve_watcher.pid ]; then
+    PID=$(cat logs/eve_watcher.pid)
+    kill $PID 2>/dev/null && echo -e "${GREEN}  [OK] Stopped (PID: $PID)${NC}" || echo "  - Already stopped"
+    rm -f logs/eve_watcher.pid
+else
+    pkill -f "vajra.pipeline.eve_watcher" 2>/dev/null && echo -e "${GREEN}  [OK] Stopped${NC}" || echo "  - Not running"
 fi
 
 # Optional: Clear logs
