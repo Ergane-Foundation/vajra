@@ -90,9 +90,11 @@ drop icmp any any -> $HOME_NET any (msg:"VAJRA DROP DDoS - ICMP Flood"; itype:8;
 drop http any any -> $HOME_NET any (msg:"VAJRA DROP DDoS - HTTP Flood"; flow:to_server; threshold:type both, track by_src, count 30, seconds 2; classtype:denial-of-service; sid:2000053; rev:1;)
 
 # CREDENTIAL ABUSE - DROP
+# These count new connections: Suricata can't see whether a login failed. They alert on every 20th connection
+# from a source within a minute and are HIGH, so it takes three alerts (60 connections) to get a source banned.
 
-drop tcp any any -> $HOME_NET 22 (msg:"VAJRA DROP SSH Brute Force"; flow:to_server; flags:S,12; threshold:type both, track by_src, count 3, seconds 30; classtype:attempted-admin; sid:2000060; rev:2;)
+drop tcp any any -> $HOME_NET 22 (msg:"VAJRA DROP SSH Brute Force"; flow:to_server; flags:S,12; threshold:type threshold, track by_src, count 20, seconds 60; classtype:misc-attack; sid:2000060; rev:3;)
 
-drop tcp any any -> $HOME_NET 21 (msg:"VAJRA DROP FTP Brute Force"; flow:to_server; flags:S,12; threshold:type both, track by_src, count 3, seconds 30; classtype:attempted-admin; sid:2000061; rev:2;)
+drop tcp any any -> $HOME_NET 21 (msg:"VAJRA DROP FTP Brute Force"; flow:to_server; flags:S,12; threshold:type threshold, track by_src, count 20, seconds 60; classtype:misc-attack; sid:2000061; rev:3;)
 
-drop tcp any any -> $HOME_NET 3389 (msg:"VAJRA DROP RDP Brute Force"; flow:to_server; flags:S,12; threshold:type both, track by_src, count 3, seconds 30; classtype:attempted-admin; sid:2000062; rev:2;)
+drop tcp any any -> $HOME_NET 3389 (msg:"VAJRA DROP RDP Brute Force"; flow:to_server; flags:S,12; threshold:type threshold, track by_src, count 20, seconds 60; classtype:misc-attack; sid:2000062; rev:3;)
