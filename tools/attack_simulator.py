@@ -520,7 +520,7 @@ class AttackTester:
             print(f"  Warning: Error saving results: {e}")
     
     # SSH Bruteforce (simulated)
-    def test_ssh_bruteforce(self, attempts: int = 10):
+    def test_ssh_bruteforce(self, attempts: int = 60):
         """Test SSH bruteforce detection"""
         print(f"\n[SSH Bruteforce Test - {attempts} attempts]")
         

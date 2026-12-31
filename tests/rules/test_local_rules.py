@@ -17,6 +17,7 @@ import pytest
 from scapy.utils import wrpcap
 
 import packets
+from vajra.soar.policy import BlockPolicy
 
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ROOT / "rules" / "local.rules"
@@ -73,14 +74,14 @@ REPEATED = {
     2000051: packets.udp_stream(ATTACKER, 300, 9999, gap=0.002, new_port_each=True),
     2000052: packets.pings(ATTACKER, 100, gap=0.005),
     2000053: packets.repeated(lambda start: packets.http(ATTACKER, "/", start=start), 40, 0.02),
-    2000060: packets.repeated(lambda start: packets.ssh(ATTACKER, start=start), 5, 2.0),
+    2000060: packets.repeated(lambda start: packets.ssh(ATTACKER, start=start), 60, 0.5),
     2000061: packets.repeated(
         lambda start: packets.tcp_session(ATTACKER, packets.SERVER, 21, b"USER root\r\n", b"220 ready\r\n", start),
-        5,
-        2.0,
+        60,
+        0.5,
     ),
     2000062: packets.repeated(
-        lambda start: packets.tcp_session(ATTACKER, packets.SERVER, 3389, bytes(19), bytes(19), start), 5, 2.0
+        lambda start: packets.tcp_session(ATTACKER, packets.SERVER, 3389, bytes(19), bytes(19), start), 60, 0.5
     ),
 }
 
@@ -126,7 +127,13 @@ BENIGN = [
         "ansible opening three ssh connections",
         packets.repeated(lambda start: packets.ssh(VISITOR, start=start), 3, 5.0),
         "ssh",
-        {2000060: "#91"},
+        {},
+    ),
+    (
+        "deploy script opening 15 ssh connections in a minute",
+        packets.repeated(lambda start: packets.ssh(VISITOR, start=start), 15, 4.0),
+        "ssh",
+        {},
     ),
     ("300 KB upload", packets.http(VISITOR, "/upload", method="POST", body=bytes(300_000)), "http", {}),
     ("wireguard peer", packets.udp_stream(VISITOR, 400, 51820, gap=0.004), None, {}),
@@ -215,3 +222,14 @@ def test_normal_traffic_does_not_alert(name, traffic, protocol, known, tmp_path)
     if protocol:
         assert any(e.get("app_proto") == protocol for e in flows), f"Suricata didn't parse the traffic as {protocol}"
     assert alerts(events) == set(known)
+
+
+@pytest.mark.parametrize("sid", [2000060, 2000061, 2000062])
+def test_brute_force_takes_sustained_connections_to_ban(sid, tmp_path):
+    """One hit must not ban (CRITICAL does), but 60 connections in 30 seconds must reach the default block threshold"""
+    severities = [
+        e["alert"]["severity"]
+        for e in replay(REPEATED[sid], tmp_path)
+        if e.get("event_type") == "alert" and e["alert"]["signature_id"] == sid
+    ]
+    assert severities == [2] * BlockPolicy().threshold
